@@ -43,6 +43,14 @@ test('参数与链接错误统一退出码 2', async () => {
   assert.equal(await main(['get', 'https://aipoju.com/docx/c1/t1', '--timeout', '0']), 2);
   assert.equal(await main(['get', 'https://aipoju.com/docx/c1/t1', '--timeout', 'abc']), 2);
   assert.equal(await main(['batch']), 2);
+  assert.equal(await main(['bkt']), 2);
+  assert.equal(await main(['bkt', 'not-a-camp-url']), 2);
+  assert.equal(await main([
+    'bkt',
+    '00000000-0000-4000-8000-000000000002',
+    '00000000-0000-4000-8000-000000000003',
+    '-o', 'only-one',
+  ]), 2);
   assert.equal(await main(['login']), 2);
   assert.equal(await main(['login', 'not-a-url']), 2);
   assert.equal(await main(['login', 'https://evil.example.com/docx/c/t']), 2);
