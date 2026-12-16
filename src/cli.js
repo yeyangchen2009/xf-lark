@@ -14,15 +14,17 @@ const {
 } = require('./config');
 const { publicError } = require('./utils/redact');
 
-const HELP = `xf-lark：飞书云文档 Markdown 下载器（主用简称 xfl）
+const HELP = `xf-lark：授权文档与行动营手册下载器（主用简称 xfl）
 
 用法：
   xfl doctor [--output-dir 目录] [--edge 路径]
-  xfl login <飞书文档链接> [--profile 名称] [--storage 文件] [--edge 路径]
+  xfl login <飞书文档或官方站点链接> [--profile 名称] [--storage 文件] [--edge 路径]
   xfl get <docx 链接...> [--month YYYYMM] [-o 词干] [--output-dir 目录]
         [--timeout 秒] [--storage 文件] [--edge 路径]
   xfl batch <manifest.json|links.md> [--month YYYYMM] [--offset N] [--limit N]
         [--output-dir 目录] [--timeout 秒] [--storage 文件] [--edge 路径]
+  xfl bkt <营地链接|campId...> [--month YYYYMM] [-o 目录名] [--output-dir 目录]
+        [--timeout 秒] [--storage 文件] [--edge 路径]
 
 通用选项：
   --profile 名称      登录 profile 名称，默认 default
@@ -31,11 +33,12 @@ const HELP = `xf-lark：飞书云文档 Markdown 下载器（主用简称 xfl）
   --timeout 秒        单篇下载等待与落盘的超时秒数，默认 300
   --edge 路径         本机 Edge 可执行文件，默认使用系统安装的 Edge
 
-有头浏览器是硬约束：运行时会弹出 Edge 窗口，不支持 headless。
+get/batch 有头浏览器是硬约束：运行时会弹出 Edge 窗口，不支持 headless。
+bkt 读取原生行动营手册，默认后台运行，只生成 Markdown 与 images/。
 只下载本人已有权限的内容，登录由用户本人在浏览器中完成。
 `;
 
-const COMMANDS = ['doctor', 'login', 'get', 'batch'];
+const COMMANDS = ['doctor', 'login', 'get', 'batch', 'bkt'];
 
 function optionsSpec(command) {
   const common = {
@@ -46,13 +49,15 @@ function optionsSpec(command) {
     timeout: { type: 'string' },
     month: { type: 'string' },
   };
-  if (command === 'get') return { ...common, o: { type: 'string' } };
+  if (command === 'get' || command === 'bkt') return { ...common, o: { type: 'string' } };
   if (command === 'batch') return { ...common, offset: { type: 'string' }, limit: { type: 'string' } };
   return common;
 }
 
-function commandOptions(values) {
-  if (values.o && values['output-dir']) throw new UsageError('-o 与 --output-dir 不能同时使用');
+function commandOptions(command, values) {
+  if (command === 'get' && values.o && values['output-dir']) {
+    throw new UsageError('get 的 -o 与 --output-dir 不能同时使用');
+  }
   const timeoutSeconds = values.timeout === undefined ? 300 : Number(values.timeout);
   if (!Number.isFinite(timeoutSeconds) || timeoutSeconds <= 0) {
     throw new UsageError('--timeout 必须是正数秒');
@@ -76,7 +81,7 @@ function nonNegative(value, name, defaultValue) {
 }
 
 async function dispatch(command, positionals, values, signal) {
-  const options = commandOptions(values);
+  const options = commandOptions(command, values);
   options.signal = signal;
   options.offset = nonNegative(values.offset, '--offset', 0);
   options.limit = values.limit === undefined ? null : nonNegative(values.limit, '--limit');
@@ -102,7 +107,7 @@ async function dispatch(command, positionals, values, signal) {
   }
 
   if (command === 'login') {
-    if (positionals.length !== 1) throw new UsageError('login 需要一个飞书文档链接作为参数');
+    if (positionals.length !== 1) throw new UsageError('login 需要一个飞书文档或官方站点链接作为参数');
     let loginUrl;
     try {
       loginUrl = new URL(positionals[0]);
@@ -113,7 +118,7 @@ async function dispatch(command, positionals, values, signal) {
       throw new UsageError('login 仅接受 http(s) 链接');
     }
     if (!loginUrl.hostname.endsWith('aipoju.com')) {
-      throw new UsageError('login 仅接受飞书文档链接');
+      throw new UsageError('login 仅接受官方站点链接');
     }
     const { login } = require('./browser/session');
     const summary = await login({
@@ -134,6 +139,13 @@ async function dispatch(command, positionals, values, signal) {
     process.stdout.write(
       `\n完成 ${summary.succeeded}/${summary.total}，失败 ${summary.failed.length}，报告: ${path.join(options.outputDir, 'xf-lark-report.md')}\n`,
     );
+    return summary.failed.length ? 1 : 0;
+  }
+
+  if (command === 'bkt') {
+    const { runBkt } = require('./manual/jobs');
+    const summary = await runBkt(positionals, options);
+    process.stdout.write(`\n完成 ${summary.succeeded}/${summary.total}，失败 ${summary.failed.length}\n`);
     return summary.failed.length ? 1 : 0;
   }
 

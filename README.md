@@ -1,10 +1,15 @@
 # xf-lark
 
-`xf-lark` 是面向本人已获授权内容的飞书云文档 Markdown 下载 CLI。它通过包内自带的 Cloud Document Converter 扩展（见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)）驱动有头 Edge 完成文档转换与打包。日常命令使用 **`xfl`**，完整命令 `xf-lark` 等价。
+`xf-lark` 是面向本人已获授权内容的文档下载 CLI，包含两条通路：
+
+- `xfl get` / `xfl batch`：通过包内自带的 Cloud Document Converter 扩展（见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)）驱动有头 Edge，下载飞书云文档 ZIP／Markdown。
+- `xfl bkt`：读取当前账号有权限的原生行动营手册，按官网章节与图片块生成图文 Markdown，默认后台运行，不加载扩展。
+
+日常命令使用 **`xfl`**，完整命令 `xf-lark` 等价。
 
 - npm 包：<https://www.npmjs.com/package/xf-lark>
 - 源码仓库：<https://github.com/yeyangchen2009/xf-lark>
-- 当前版本：0.1.1
+- 当前版本：0.2.0-beta.1（`bkt` 为 Beta 功能；稳定版仍可使用 0.1.1）
 
 > 只下载本人已有权限的文档，不提供 DRM、验证码或权限绕过；扩展按钮在限定时间内不出现即判失败停下。
 
@@ -15,14 +20,16 @@
 - 登录由用户本人在弹出的 Edge 中手动完成，不处理密码与验证码
 
 ```bash
-npm install -g xf-lark
+npm install -g xf-lark@beta
 xfl doctor
 ```
+
+只使用稳定版的飞书文档下载功能时，仍可执行 `npm install -g xf-lark@latest`。`bkt` 暂时只随 Beta 版本发布。
 
 不想全局安装时可用 npx，显式指定版本与简写命令：
 
 ```bash
-npx --yes --package xf-lark@0.1.0 xfl doctor
+npx --yes --package xf-lark@0.1.1 xfl doctor
 ```
 
 ## 使用
@@ -32,8 +39,8 @@ npx --yes --package xf-lark@0.1.0 xfl doctor
 xfl doctor
 
 # 手动登录，登录态落盘到 ~/.xf-lark/storage/default.json（权限 0600）
-# 链接即浏览器打开文档时地址栏里的完整文档地址
-xfl login "<飞书文档链接>"
+# get 传飞书文档链接；bkt 也可传任一官方站点链接，打开的是同一个登录窗口
+xfl login "<飞书文档或官方站点链接>"
 
 # 直传一个或多个文档链接；默认落到 downloads/direct/
 xfl get "<飞书文档链接>"
@@ -45,9 +52,43 @@ xfl get "<飞书文档链接>" -o "Agent Skills锤炼营实战手册"
 # 按清单批量下载
 xfl batch handbook.md --month 202609 --offset 0 --limit 5
 xfl batch jobs.json --output-dir "./downloads" --timeout 900
+
+# 原生行动营手册：详情页链接、阅读器链接或 campId 均可
+xfl bkt "<官方行动营详情页或阅读器链接>"
+xfl bkt "<campId>" --output-dir "./study" --month 202612
+
+# 多本串行下载；-o 只能用于单本，作用是自定义手册目录名
+xfl bkt "<campId1>" "<campId2>" --output-dir "./study"
+xfl bkt "<campId>" -o "我的手册"
 ```
 
-有头浏览器是硬约束：运行时会弹出 Edge 窗口，不支持 headless。每次下载运行都使用全新的临时浏览器 profile，原因见下文「单标签页约束」。
+`get` / `batch` 的有头浏览器是硬约束：运行时会弹出 Edge 窗口，不支持 headless。每次下载运行都使用全新的临时浏览器 profile，原因见下文「单标签页约束」。`bkt` 不需要扩展和有头窗口，但默认仍使用本机 Edge；也可用 `--edge` 指定其他 Chromium 系浏览器可执行文件。
+
+### bkt 原生行动营手册（Beta）
+
+`bkt` 复用 `xfl login` 保存的本人登录态，只请求当前账号可见的手册。首次使用先登录：
+
+```bash
+xfl login "<任一官方站点链接>"
+```
+
+默认输出到 `downloads/bkt/<手册标题>/`；指定 `--month 202612` 时输出到 `downloads/202612/<手册标题>/`：
+
+```text
+<手册标题>/
+├─ 行动手册.md
+└─ images/
+   ├─ <图片ID>.png
+   ├─ <图片ID>.jpg
+   └─ …
+```
+
+- **只生成 Markdown 和图片**，不保存接口 JSON，也不生成 HTML。
+- 保留章节目录、页锚点、标题、列表、待办、原生表格、代码块、提示块和官网作业卡；图片按原文 block 位置插入。
+- 图片串行下载，默认间隔约 1.5 秒；遇到限流会按服务端等待提示退避。失败时命令退出码为 1，重跑会复用已经下载的图片。
+- 重复运行会重新获取正文并覆盖**带 `xfl bkt`／native-manual 生成标记**的 `行动手册.md`；同名目录中若有用户自己的 Markdown，或混有其他营地的生成手册，会拒绝覆盖，此时请用 `-o` 指定新目录。
+- 仅支持使用原生阅读器和 `native-manual` 数据结构的行动营。仍是飞书 docx 的往期手册请继续用 `xfl get`；预习手册、视频和附件不在 `bkt` 首版范围内。
+- 无权限、未报名、登录失效或接口改版时会明确报错，不做权限绕过。`bkt` 是只读导出，不提交作业、不打卡。
 
 ### 清单格式
 
@@ -80,7 +121,8 @@ JSON 清单走严格白名单，仅接受 `url/name/month` 三个字段，未知
 
 | 通路 | 状态 |
 | --- | --- |
-| 纯函数层（命名、登录态归一、清单解析、产物校验、脱敏、临时 profile 清扫） | 61 项自动化单测全绿，无需浏览器（另 3 项 Edge 门禁在无浏览器环境自动跳过） |
+| 纯函数层（命名、登录态归一、清单解析、Markdown 渲染、图片续传、产物校验、脱敏、临时 profile 清扫） | 71 项自动化测试通过，无需浏览器（另 3 项 Edge 门禁在无浏览器环境自动跳过） |
+| `bkt` 真实手册端到端 | 3 本真实原生手册通过：140 个页锚点、898 张图片引用、54 个表格，图片文件、表格列数与代码围栏校验无错误；其中 1 张图走真实网络下载，其余复用本地已有图片 |
 | 有头 Edge 扩展加载 | `test:edge` 实测通过：临时 profile 启动并确认扩展 service worker 注册 |
 | 按钮轮询、下载竞速、saveAs、产物校验全链路 | 本地 127.0.0.1 仿造页面实测通过，自动化永不访问真实飞书文档站点 |
 | storageState 往返 | 本地服务种 cookie 与 localStorage 实测通过，兼容仅 localStorage 的 Python 老格式 |
@@ -90,7 +132,7 @@ Windows 控制台的真实 Ctrl+C 可能在 node 异步收尾完成前回收进�
 
 ## 文件与隐私
 
-- 默认输出为当前目录 `downloads/`，月份子目录如 `downloads/202609/`，直传链接落 `downloads/direct/`；数据目录在用户目录 `.xf-lark/`。
+- 默认输出为当前目录 `downloads/`，月份子目录如 `downloads/202609/`，`bkt` 缺省落 `downloads/bkt/`，直传链接落 `downloads/direct/`；数据目录在用户目录 `.xf-lark/`。
 - 环境变量 `XF_LARK_HOME`、`XF_LARK_TEMP`、`XF_LARK_EDGE` 可覆盖数据目录、临时 profile 根目录与 Edge 路径。
 - 登录态是 bearer token 级敏感数据：目录权限 0700、文件权限 0600，不进入 npm 包与 git；兼容 Playwright storageState 与 Python 版扁平 `{cookies, localStorage}` 两种格式，login 只写原生格式。
 - 产物先写同目录 `.tmp-<pid>-N`，通过 ZIP 头尾浅校验或 Markdown fatal UTF-8 校验后才原子改名；坏文件不会占用正式文件名，失败时临时文件自动清理。
